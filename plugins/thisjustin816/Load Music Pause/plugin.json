@@ -1,0 +1,10 @@
+{
+  "type": "enginePlugin",
+  "name": "Load Music Pause",
+  "author": "thisjustin816",
+  "url": "https://github.com/chrismaltby/gb-studio/issues/1694",
+  "description": "Prevents a kernel panic when the music timer interrupt runs while a saved game is restoring the current song.",
+  "license": "MIT",
+  "version": "1.0.0",
+  "gbsVersion": "~4.3.0"
+}
