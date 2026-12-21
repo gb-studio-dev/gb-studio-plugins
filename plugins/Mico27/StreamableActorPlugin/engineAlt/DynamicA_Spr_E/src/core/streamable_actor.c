@@ -210,6 +210,34 @@ void streamable_actor_upload(stream_slot_t *slot, UBYTE frame) BANKED {
     (((ACTOR)->sprite.ptr == (SLOT)->sheet) && ((ACTOR)->base_tile == (SLOT)->base_tile))
 #endif
 
+// The slot's base_tile is the band's home: the tile GB Studio reserved for the
+// actor at scene load, read from actor->base_tile when streaming starts. When
+// buffered the actor flips between that and the spare half, so a slot that lets
+// go of it while it sits on the spare would leave base_tile pointing one band
+// up. Registering it again would then take the spare as home and the next
+// spare a further band up, past the reservation, over other actors' tiles -
+// and on DMG, from tile 128 on, over the background's. Every stop and restart
+// would climb one more band. So before a slot is released or rewritten, the
+// actor goes back home, with the frame it is showing copied there first. The
+// home half is not on screen yet, so the copy is safe outside VBlank.
+#if STREAM_BUFFERED
+static void stream_go_home(stream_slot_t *slot) {
+    actor_t *actor = slot->actor;
+    if (!actor) return;
+    if (actor->base_tile == slot->base_tile) return;
+    // Only a slot the actor still draws from: after a scene reload the same
+    // actor_t holds a different actor, whose base_tile is none of our business.
+    if (!STREAM_SLOT_IS_LIVE(slot, actor)) return;
+    actor->base_tile = slot->base_tile;
+    if (slot->cur_frame != slot->band_frame[0]) {
+        streamable_actor_upload(slot, slot->cur_frame);
+    }
+}
+#else
+// One band per actor, which never moves.
+#define stream_go_home(SLOT) ((void)0)
+#endif
+
 #if STREAM_BUFFERED
 
 // ---------------------------------------------------------------------------
@@ -433,6 +461,10 @@ void vm_stream_actor(SCRIPT_CTX *THIS) OLDCALL BANKED {
     stream_slot_t *slot = stream_alloc(actor);
     if (!slot) return;
 
+    // Streaming this actor already (a sheet swap): base_tile is read below as
+    // the band's home, so it has to be there, not on the spare half.
+    stream_go_home(slot);
+
     // Park the slot while it is rewritten: the streamer skips slots without an
     // actor, so it can never catch a half-updated one.
     slot->actor = NULL;
@@ -485,11 +517,20 @@ void vm_stream_actor_stop(SCRIPT_CTX *THIS) OLDCALL BANKED {
     (void)THIS;
     actor_t *actor = actors + *(UBYTE *)VM_REF_TO_PTR(FN_ARG0);
     stream_slot_t *slot = stream_find(actor);
-    if (slot) slot->actor = NULL;
+    if (slot) {
+        stream_go_home(slot);
+        slot->actor = NULL;
+    }
 }
 
 void vm_stream_actor_stop_all(SCRIPT_CTX *THIS) OLDCALL BANKED {
     (void)THIS;
+#if STREAM_BUFFERED
+    stream_slot_t *slot = streamable_actor_slots;
+    for (UBYTE i = 0; i != STREAMABLE_ACTOR_SLOTS; i++, slot++) {
+        stream_go_home(slot);
+    }
+#endif
     memset(streamable_actor_slots, 0, sizeof(streamable_actor_slots));
 #if !STREAM_BUFFERED
     stream_rr = NULL;

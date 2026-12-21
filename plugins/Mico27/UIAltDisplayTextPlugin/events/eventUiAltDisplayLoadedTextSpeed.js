@@ -11,9 +11,9 @@ const fields = [
 ];
 const compile = (input, helpers) => {
   const {
-    _callNative,
+    _invoke,
   } = helpers;
-    _callNative("ui_alt_display_dialogue");
+    _invoke("ui_alt_display_dialogue", 0, ".ARG0");
 };
 module.exports = {
   id,
